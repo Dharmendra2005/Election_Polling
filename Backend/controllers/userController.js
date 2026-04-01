@@ -4,38 +4,99 @@ const jwt = require("jsonwebtoken");
 const prisma = require("../config/prisma");
 
 module.exports.register = async (req, res) => {
-  const { name, email, password } = req.body;
+  try {
+    const { name, email, password } = req.body;
+    const constituencyId = Number(req.body?.constituencyId);
 
-  const existingUser = await prisma.user.findUnique({ where: { email } });
-  if (existingUser) {
-    return res.status(400).json({ message: "User already exists" });
+    if (!name || !email || !password || !Number.isInteger(constituencyId)) {
+      return res.status(400).json({
+        message:
+          "name, email, password and constituencyId (integer) are required",
+      });
+    }
+
+    const existingUser = await prisma.user.findUnique({ where: { email } });
+    if (existingUser) {
+      return res.status(400).json({ message: "User already exists" });
+    }
+
+    const constituency = await prisma.constituency.findUnique({
+      where: { id: constituencyId },
+      select: { id: true },
+    });
+
+    if (!constituency) {
+      return res.status(400).json({ message: "Invalid constituencyId" });
+    }
+
+    const existingOfficer = await prisma.user.findUnique({
+      where: { constituencyId },
+      select: { id: true },
+    });
+
+    if (existingOfficer) {
+      return res.status(409).json({
+        message: "This constituency already has an assigned officer",
+      });
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+
+    const user = await prisma.user.create({
+      data: { name, email, password: hashedPassword, constituencyId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        constituencyId: true,
+        createdAt: true,
+      },
+    });
+
+    return res.status(201).json({ message: "User created", user });
+  } catch (error) {
+    if (error.code === "P2002") {
+      return res.status(409).json({
+        message: "This constituency already has an assigned officer",
+      });
+    }
+
+    if (error.code === "P2003") {
+      return res.status(400).json({
+        message: "Invalid constituencyId",
+      });
+    }
+
+    console.error("Register error:", error);
+    return res.status(500).json({
+      message: "Failed to register user",
+      reason: error?.message || "Unknown error",
+    });
   }
-
-  const hashedPassword = await bcrypt.hash(password, 10);
-
-  const user = await prisma.user.create({
-    data: { name, email, password: hashedPassword },
-  });
-
-  res.json({ message: "User created", user });
 };
 
 module.exports.login = async (req, res) => {
-  const { email, password } = req.body;
+  try {
+    const { email, password } = req.body;
 
-  const user = await prisma.user.findUnique({ where: { email } });
+    const user = await prisma.user.findUnique({ where: { email } });
 
-  if (!user) return res.status(400).json({ message: "User not found" });
+    if (!user) return res.status(400).json({ message: "User not found" });
 
-  const isMatch = await bcrypt.compare(password, user.password);
+    const isMatch = await bcrypt.compare(password, user.password);
 
-  if (!isMatch) return res.status(400).json({ message: "Invalid credentials" });
+    if (!isMatch)
+      return res.status(400).json({ message: "Invalid credentials" });
 
-  const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET, {
-    expiresIn: "1d",
-  });
+    const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET, {
+      expiresIn: "1d",
+    });
 
-  res.json({ message: "Logged in successfully", token });
+    return res.json({ message: "Logged in successfully", token });
+  } catch (error) {
+    console.error("Login error:", error.message);
+    return res.status(500).json({ message: "Failed to login" });
+  }
 };
 
 module.exports.profile = async (req, res) => {

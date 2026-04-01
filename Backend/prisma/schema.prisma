@@ -12,11 +12,82 @@ generator client {
   provider = "prisma-client-js"
 }
 
+enum UserRole {
+  OFFICER
+  ADMIN
+}
+
 
 model User {
-  id        Int      @id @default(autoincrement())
-  name      String
-  email     String   @unique
-  password  String
-  createdAt DateTime @default(now())
+  id                  Int                @id @default(autoincrement())
+  name                String
+  email               String             @unique
+  password            String
+  role                UserRole           @default(OFFICER)
+  constituencyId      Int                @unique
+  constituency        Constituency       @relation(fields: [constituencyId], references: [id], onDelete: Restrict)
+  submittedVoteBatches VoteBatch[]       @relation("SubmittedByUser")
+  correctionsMade     ResultCorrection[] @relation("CorrectedByUser")
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+}
+
+model Constituency {
+  id                Int                @id @default(autoincrement())
+  name              String             @unique
+  code              String             @unique
+  officer           User?
+  voteBatches       VoteBatch[]
+  resultCorrections ResultCorrection[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+}
+
+model Party {
+  id                Int                @id @default(autoincrement())
+  name              String             @unique
+  symbol            String             @unique
+  voteBatches       VoteBatch[]
+  resultCorrections ResultCorrection[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+}
+
+model VoteBatch {
+  id             Int                @id @default(autoincrement())
+  constituencyId Int
+  partyId        Int
+  votes          Int
+  batchNumber    Int
+  remarks        String?
+  submittedById  Int
+  submittedAt    DateTime           @default(now())
+  constituency   Constituency       @relation(fields: [constituencyId], references: [id], onDelete: Restrict)
+  party          Party              @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  submittedBy    User               @relation("SubmittedByUser", fields: [submittedById], references: [id], onDelete: Restrict)
+  corrections    ResultCorrection[]
+
+  @@index([constituencyId, partyId])
+  @@index([submittedById])
+  @@unique([constituencyId, partyId, batchNumber])
+}
+
+model ResultCorrection {
+  id             Int          @id @default(autoincrement())
+  voteBatchId    Int
+  constituencyId Int
+  partyId        Int
+  previousVotes  Int
+  correctedVotes Int
+  reason         String
+  correctedById  Int
+  correctedAt    DateTime     @default(now())
+  voteBatch      VoteBatch    @relation(fields: [voteBatchId], references: [id], onDelete: Restrict)
+  constituency   Constituency @relation(fields: [constituencyId], references: [id], onDelete: Restrict)
+  party          Party        @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  correctedBy    User         @relation("CorrectedByUser", fields: [correctedById], references: [id], onDelete: Restrict)
+
+  @@index([voteBatchId])
+  @@index([constituencyId, partyId])
+  @@index([correctedById])
 }

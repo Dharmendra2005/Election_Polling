@@ -61,6 +61,12 @@ const checkAndConsumeRateLimit = async (identifier) => {
   }
 };
 
+const pingRateLimitStore = async () => {
+  await connectRedis();
+  return redisClient.ping();
+};
+
 module.exports = {
   checkAndConsumeRateLimit,
+  pingRateLimitStore,
 };

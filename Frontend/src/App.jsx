@@ -4,6 +4,7 @@ import Notice from "./components/Notice";
 import api from "./services/api";
 import { clearToken, getToken, saveToken } from "./services/storage";
 import { constituencyOptions, partyOptions } from "./constants/options";
+import { socket } from "./services/socket";
 
 const initialRegister = {
   name: "",
@@ -24,6 +25,14 @@ const initialResultForm = {
   batchNumber: "",
   remarks: "",
 };
+
+const constituencyLabelById = Object.fromEntries(
+  constituencyOptions.map((item) => [item.id, `${item.code} - ${item.name}`]),
+);
+
+const partyLabelById = Object.fromEntries(
+  partyOptions.map((item) => [item.id, `${item.symbol} - ${item.name}`]),
+);
 
 function normalizeError(error, fallback) {
   return (
@@ -66,6 +75,8 @@ export default function App() {
     type: "info",
     eventId: "",
   });
+  const [socketState, setSocketState] = useState("disconnected");
+  const [liveResultsMap, setLiveResultsMap] = useState({});
 
   const authedApi = useMemo(() => {
     return {
@@ -88,6 +99,70 @@ export default function App() {
     setActivePanel("operations");
     loadProfile();
   }, [authToken]);
+
+  useEffect(() => {
+    const handleConnect = () => {
+      setSocketState("connected");
+    };
+
+    const handleDisconnect = () => {
+      setSocketState("disconnected");
+    };
+
+    const handleVoteUpdate = (payload) => {
+      const constituencyId = Number(payload?.constituencyId);
+      const partyId = Number(payload?.partyId);
+      const votes = Number(payload?.votes);
+
+      if (
+        !Number.isInteger(constituencyId) ||
+        !Number.isInteger(partyId) ||
+        !Number.isFinite(votes)
+      ) {
+        return;
+      }
+
+      const key = `${constituencyId}:${partyId}`;
+      setLiveResultsMap((prev) => {
+        const previousEntry = prev[key];
+        const nextEntry = {
+          constituencyId,
+          partyId,
+          votes,
+          batchNumber: Number(payload?.batchNumber) || null,
+          type: payload?.type || "update",
+          processedAt: payload?.processedAt || new Date().toISOString(),
+          delta:
+            previousEntry && Number.isFinite(previousEntry.votes)
+              ? votes - previousEntry.votes
+              : null,
+        };
+
+        return {
+          ...prev,
+          [key]: nextEntry,
+        };
+      });
+    };
+
+    socket.on("connect", handleConnect);
+    socket.on("disconnect", handleDisconnect);
+    socket.on("vote:update", handleVoteUpdate);
+    socket.connect();
+
+    return () => {
+      socket.off("connect", handleConnect);
+      socket.off("disconnect", handleDisconnect);
+      socket.off("vote:update", handleVoteUpdate);
+      socket.disconnect();
+    };
+  }, []);
+
+  const liveRows = useMemo(() => {
+    return Object.values(liveResultsMap)
+      .sort((a, b) => new Date(b.processedAt) - new Date(a.processedAt))
+      .slice(0, 12);
+  }, [liveResultsMap]);
 
   async function loadProfile() {
     if (!authToken) return;
@@ -565,6 +640,76 @@ export default function App() {
               <Notice type={resultState.type}>{resultState.message}</Notice>
               {resultState.eventId && (
                 <p className="event-id">Event ID: {resultState.eventId}</p>
+              )}
+            </article>
+
+            <article className="card reveal-up delay-1">
+              <div className="card-topline">
+                <h2>Live Vote Stream</h2>
+                <span
+                  className={
+                    socketState === "connected"
+                      ? "status-dot online"
+                      : "status-dot offline"
+                  }
+                >
+                  {socketState === "connected"
+                    ? "Socket connected"
+                    : "Socket disconnected"}
+                </span>
+              </div>
+              <p className="card-subtitle">
+                Real-time updates from the vote processing engine.
+              </p>
+
+              {liveRows.length === 0 ? (
+                <p className="muted">
+                  No live updates yet. Submit a batch to begin.
+                </p>
+              ) : (
+                <div className="live-table-wrap">
+                  <table className="live-table">
+                    <thead>
+                      <tr>
+                        <th>Constituency</th>
+                        <th>Party</th>
+                        <th>Votes</th>
+                        <th>Delta</th>
+                        <th>Type</th>
+                        <th>Time</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {liveRows.map((item) => {
+                        const rowKey = `${item.constituencyId}:${item.partyId}`;
+                        return (
+                          <tr key={rowKey}>
+                            <td>
+                              {constituencyLabelById[item.constituencyId] ||
+                                `#${item.constituencyId}`}
+                            </td>
+                            <td>
+                              {partyLabelById[item.partyId] ||
+                                `#${item.partyId}`}
+                            </td>
+                            <td>{item.votes}</td>
+                            <td>
+                              {item.delta === null
+                                ? "-"
+                                : item.delta > 0
+                                  ? `+${item.delta}`
+                                  : String(item.delta)}
+                            </td>
+                            <td>{item.type}</td>
+                            <td>
+                              {new Date(item.processedAt).toLocaleTimeString()}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </article>
           </section>

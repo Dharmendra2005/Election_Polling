@@ -6,7 +6,12 @@ const brokers = (process.env.KAFKA_BROKERS || "localhost:9092")
   .filter(Boolean);
 
 const clientId = process.env.KAFKA_CLIENT_ID || "election-results-api";
-const topic = process.env.KAFKA_RESULTS_TOPIC || "results.submissions";
+const submissionsTopic =
+  process.env.KAFKA_VOTE_SUBMISSIONS_TOPIC ||
+  process.env.KAFKA_RESULTS_TOPIC ||
+  "vote-submissions";
+const correctionsTopic =
+  process.env.KAFKA_VOTE_CORRECTIONS_TOPIC || "vote-corrections";
 
 const kafka = new Kafka({ clientId, brokers });
 const producer = kafka.producer();
@@ -29,7 +34,7 @@ const connectProducer = async () => {
   }
 };
 
-const publishResultSubmission = async (payload) => {
+const publishToTopic = async (topic, payload) => {
   try {
     await connectProducer();
 
@@ -54,6 +59,24 @@ const publishResultSubmission = async (payload) => {
   }
 };
 
+const publishResultSubmission = async (payload) => {
+  await publishToTopic(submissionsTopic, payload);
+};
+
+const publishVoteCorrection = async (payload) => {
+  await publishToTopic(correctionsTopic, payload);
+};
+
+const checkKafkaConnection = async () => {
+  await connectProducer();
+  return {
+    brokers,
+    clientId,
+  };
+};
+
 module.exports = {
   publishResultSubmission,
+  publishVoteCorrection,
+  checkKafkaConnection,
 };
